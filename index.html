@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nostr Article Explorer — 21 long-form notes, filtered by hashtag</title>
+<meta name="description" content="A single-page app that fetches 21 kind:30023 long-form articles from Nostr relays and filters them by hashtag (AND/OR). No build step, no backend — just relays and a browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --carbon:#0D1117; --steel:#161B22; --panel:#1F2937; --ink:#D6E0F5; --muted:rgba(214,224,245,0.60);
+    --green:#4ADE80; --amber:#FBBF24; --blue:#60A5FA; --purple:#A78BFA; --line:rgba(255,255,255,0.07);
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{margin:0; background:var(--carbon); color:var(--ink);
+    font-family:'Inter',system-ui,sans-serif; line-height:1.6; -webkit-font-smoothing:antialiased;}
+  .mono{font-family:'JetBrains Mono','SF Mono',Consolas,monospace;}
+  a{color:var(--green); text-decoration:none;} a:hover{text-decoration:underline;}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 20px;}
+
+  header{border-bottom:1px solid var(--line); padding:22px 0 18px;
+    background:linear-gradient(180deg, rgba(96,165,250,0.05), transparent);}
+  header h1{font-family:'Outfit',sans-serif; font-weight:700; font-size:1.55rem; margin:0; color:#fff; letter-spacing:-0.01em;}
+  header .sub{color:var(--muted); font-size:0.92rem; margin:.35rem 0 0;}
+  .statusbar{display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin-top:.9rem;
+    font-family:'JetBrains Mono',monospace; font-size:0.74rem; color:var(--muted);}
+  .dot{display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--amber); margin-right:6px; vertical-align:middle;}
+  .dot.ok{background:var(--green);} .dot.live{animation:pulse 1.4s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
+  .btn{font-family:'JetBrains Mono',monospace; font-size:0.76rem; padding:6px 12px; border-radius:7px;
+    border:1px solid rgba(74,222,128,0.4); background:rgba(74,222,128,0.08); color:var(--ink); cursor:pointer; transition:.15s;}
+  .btn:hover{background:rgba(74,222,128,0.18);}
+
+  .layout{display:grid; grid-template-columns:280px 1fr; gap:26px; padding:26px 0 60px;}
+  @media(max-width:820px){.layout{grid-template-columns:1fr;}}
+
+  /* facet sidebar */
+  aside{position:sticky; top:18px; align-self:start;}
+  .facet-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:.7rem;}
+  .facet-head h2{font-size:0.78rem; text-transform:uppercase; letter-spacing:0.14em; color:var(--muted);
+    font-family:'JetBrains Mono',monospace; margin:0;}
+  .clear{font-family:'JetBrains Mono',monospace; font-size:0.7rem; color:var(--blue); cursor:pointer; background:none; border:none; padding:0;}
+  .clear:hover{text-decoration:underline;}
+  .toggle{display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin-bottom:1rem;}
+  .toggle button{flex:1; font-family:'JetBrains Mono',monospace; font-size:0.74rem; padding:8px; border:none;
+    background:var(--steel); color:var(--muted); cursor:pointer; transition:.15s;}
+  .toggle button.active{background:rgba(96,165,250,0.18); color:#fff;}
+  .toggle .hint{flex:0 0 100%; padding:6px 8px; font-size:0.66rem; color:var(--muted); background:transparent; text-align:center; cursor:default;}
+  .facets{display:flex; flex-direction:column; gap:2px; max-height:62vh; overflow-y:auto; padding-right:4px;}
+  .facet{display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:7px; cursor:pointer; transition:.12s;}
+  .facet:hover{background:var(--steel);}
+  .facet input{accent-color:var(--green); width:15px; height:15px; cursor:pointer;}
+  .facet .name{flex:1; font-size:0.86rem; color:var(--ink); word-break:break-word;}
+  .facet.on .name{color:var(--green);}
+  .facet .count{font-family:'JetBrains Mono',monospace; font-size:0.72rem; color:var(--muted);
+    background:var(--panel); border-radius:20px; padding:1px 8px; min-width:24px; text-align:center;}
+
+  /* articles */
+  .results-head{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:1rem; flex-wrap:wrap; gap:8px;}
+  .results-head .count{font-family:'JetBrains Mono',monospace; color:var(--muted); font-size:0.84rem;}
+  .results-head .count b{color:var(--green);}
+  .grid{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  @media(max-width:560px){.grid{grid-template-columns:1fr;}}
+  .card{background:var(--steel); border:1px solid var(--line); border-radius:12px; overflow:hidden;
+    display:flex; flex-direction:column; transition:.15s;}
+  .card:hover{border-color:rgba(96,165,250,0.4); transform:translateY(-2px);}
+  .card .cover{height:120px; background:var(--panel) center/cover no-repeat; border-bottom:1px solid var(--line);}
+  .card .body{padding:1rem 1.1rem 1.1rem; display:flex; flex-direction:column; flex:1;}
+  .card h3{margin:0 0 .5rem; font-size:1.05rem; line-height:1.3; color:#fff;}
+  .card h3 a{color:#fff;} .card h3 a:hover{color:var(--green); text-decoration:none;}
+  .card .summary{font-size:0.86rem; color:var(--muted); margin:0 0 .9rem; flex:1;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+  .card .chips{display:flex; flex-wrap:wrap; gap:5px; margin-bottom:.9rem;}
+  .chip{font-family:'JetBrains Mono',monospace; font-size:0.66rem; color:var(--purple);
+    background:rgba(167,139,250,0.12); border:1px solid rgba(167,139,250,0.25); border-radius:5px; padding:1px 7px; cursor:pointer;}
+  .chip:hover{background:rgba(167,139,250,0.25);}
+  .chip.sel{background:var(--green); color:#06210f; border-color:var(--green);}
+  .meta{display:flex; align-items:center; gap:10px; margin-top:auto; padding-top:.7rem; border-top:1px solid var(--line);}
+  .meta img,.meta .avph{width:30px; height:30px; border-radius:50%; object-fit:cover; background:var(--panel); flex:0 0 30px;}
+  .meta .avph{display:flex; align-items:center; justify-content:center; font-size:0.7rem; color:var(--muted); font-family:'JetBrains Mono',monospace;}
+  .meta .who{flex:1; min-width:0;}
+  .meta .who .name{font-size:0.82rem; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .meta .who .name a{color:var(--ink);}
+  .meta .who .time{font-family:'JetBrains Mono',monospace; font-size:0.7rem; color:var(--muted);}
+
+  .empty,.loading{padding:3rem 1rem; text-align:center; color:var(--muted); font-family:'JetBrains Mono',monospace; font-size:0.9rem;}
+  .spinner{display:inline-block; width:16px; height:16px; border:2px solid rgba(74,222,128,0.3);
+    border-top-color:var(--green); border-radius:50%; animation:spin .8s linear infinite; vertical-align:middle; margin-right:8px;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  footer{border-top:1px solid var(--line); padding:1.4rem 0 2.4rem; color:var(--muted); font-family:'JetBrains Mono',monospace; font-size:0.74rem;}
+  footer a{color:var(--muted); text-decoration:underline;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>⚡ Nostr Article Explorer</h1>
+    <p class="sub">21 long-form articles (<span class="mono">kind:30023</span>) pulled live from Nostr relays, filtered by hashtag.</p>
+    <div class="statusbar">
+      <span id="relayStatus"><span class="dot live"></span>connecting to relays…</span>
+      <span id="fetchStatus"></span>
+      <button class="btn" id="refreshBtn" title="Re-fetch from relays">↻ refresh</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="layout">
+
+    <aside>
+      <div class="facet-head">
+        <h2>Hashtags</h2>
+        <button class="clear" id="clearBtn">clear</button>
+      </div>
+      <div class="toggle" id="modeToggle">
+        <button data-mode="OR" class="active">OR</button>
+        <button data-mode="AND">AND</button>
+        <span class="hint" id="modeHint">OR = match any selected tag</span>
+      </div>
+      <div class="facets" id="facets">
+        <div class="loading"><span class="spinner"></span>loading tags…</div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="results-head">
+        <span class="count" id="resultCount"></span>
+      </div>
+      <div id="results">
+        <div class="loading"><span class="spinner"></span>fetching articles from the Nostr network…</div>
+      </div>
+    </main>
+
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    Built for the open web · MIT · no backend, just relays + your browser ·
+    <a href="https://github.com/llmops-pro/nostr-article-explorer">source</a> ·
+    part of the <a href="https://agents.llmops.pro">LLMOps.Pro</a> agent-payments kit
+  </div>
+</footer>
+
+<script>
+"use strict";
+
+/* ─── config ─────────────────────────────────────────────────────────── */
+const RELAYS = [
+  "wss://relay.damus.io",
+  "wss://nos.lol",
+  "wss://relay.primal.net",
+  "wss://relay.nostr.band",
+  "wss://nostr.wine",
+];
+const PROFILE_RELAYS = ["wss://purplepag.es", "wss://relay.damus.io", "wss://nos.lol"];
+const TARGET = 21;          // number of articles to display
+const PER_RELAY = 80;       // request margin so we still have 21 after dedupe
+const FETCH_WINDOW_MS = 7000;
+
+/* ─── state ──────────────────────────────────────────────────────────── */
+let rawArticles = new Map();   // "pubkey:dtag" -> event (newest kept)
+let articles = [];             // finalized, sorted, sliced to 21
+let profiles = new Map();      // pubkey -> {name, picture}
+let tagCounts = new Map();     // tag -> count (over the 21)
+let selected = new Set();
+let mode = "OR";
+let relaysConnected = 0;
+let finalized = false;
+
+/* ─── tiny bech32 (NIP-19 npub + naddr) for nice links ───────────────── */
+const B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+function bech32Polymod(values){
+  const GEN=[0x3b6a57b2,0x26508e6d,0x1ea119fa,0x3d4233dd,0x2a1462b3]; let chk=1;
+  for(const v of values){ const top=chk>>25; chk=((chk&0x1ffffff)<<5)^v; for(let i=0;i<5;i++) if((top>>i)&1) chk^=GEN[i]; }
+  return chk;
+}
+function hrpExpand(hrp){ const o=[]; for(let i=0;i<hrp.length;i++)o.push(hrp.charCodeAt(i)>>5); o.push(0); for(let i=0;i<hrp.length;i++)o.push(hrp.charCodeAt(i)&31); return o; }
+function bech32Encode(hrp,data){
+  const values=hrpExpand(hrp).concat(data);
+  const polymod=bech32Polymod(values.concat([0,0,0,0,0,0]))^1;
+  const chk=[]; for(let i=0;i<6;i++)chk.push((polymod>>5*(5-i))&31);
+  let out=hrp+"1"; for(const d of data.concat(chk))out+=B32[d]; return out;
+}
+function convertBits(data,from,to,pad){
+  let acc=0,bits=0; const ret=[]; const maxv=(1<<to)-1;
+  for(const b of data){ acc=(acc<<from)|b; bits+=from; while(bits>=to){bits-=to; ret.push((acc>>bits)&maxv);} }
+  if(pad&&bits>0) ret.push((acc<<(to-bits))&maxv);
+  return ret;
+}
+function hexToBytes(hex){ const a=[]; for(let i=0;i<hex.length;i+=2)a.push(parseInt(hex.substr(i,2),16)); return a; }
+function npubEncode(hex){ try{ return bech32Encode("npub", convertBits(hexToBytes(hex),8,5,true)); }catch(e){ return null; } }
+function naddrEncode(d, pubkeyHex, kind){
+  try{
+    const enc=new TextEncoder(); const dBytes=Array.from(enc.encode(d));
+    const tlv=[];
+    tlv.push(0, dBytes.length, ...dBytes);                       // special = d tag
+    const pk=hexToBytes(pubkeyHex); tlv.push(2, pk.length, ...pk);// author
+    tlv.push(3, 4, (kind>>24)&255,(kind>>16)&255,(kind>>8)&255,kind&255); // kind
+    return bech32Encode("naddr", convertBits(tlv,8,5,true));
+  }catch(e){ return null; }
+}
+
+/* ─── nostr fetch ────────────────────────────────────────────────────── */
+function tagVal(ev, key){ const t=ev.tags.find(t=>t[0]===key); return t?t[1]:null; }
+function tTags(ev){ return [...new Set(ev.tags.filter(t=>t[0]==="t"&&t[1]).map(t=>t[1].toLowerCase().trim()))]; }
+function articleTs(ev){ const p=tagVal(ev,"published_at"); const n=p?parseInt(p,10):NaN; return (!isNaN(n)&&n>0)?n:ev.created_at; }
+
+function fetchArticles(){
+  rawArticles=new Map(); articles=[]; profiles=new Map(); finalized=false; relaysConnected=0;
+  document.getElementById("results").innerHTML='<div class="loading"><span class="spinner"></span>fetching articles from the Nostr network…</div>';
+  document.getElementById("facets").innerHTML='<div class="loading"><span class="spinner"></span>loading tags…</div>';
+  document.getElementById("resultCount").textContent="";
+
+  let eosed=0;
+  RELAYS.forEach(url=>{
+    let ws;
+    try{ ws=new WebSocket(url); }catch(e){ return; }
+    const sub="art-"+Math.random().toString(36).slice(2,8);
+    ws.onopen=()=>{ relaysConnected++; updateRelayStatus(); ws.send(JSON.stringify(["REQ",sub,{kinds:[30023],limit:PER_RELAY}])); };
+    ws.onmessage=(m)=>{
+      let d; try{ d=JSON.parse(m.data); }catch(e){ return; }
+      if(d[0]==="EVENT"&&d[1]===sub){ ingest(d[2]); }
+      else if(d[0]==="EOSE"&&d[1]===sub){ try{ws.send(JSON.stringify(["CLOSE",sub]));}catch(e){} if(++eosed>=RELAYS.length) finalize(); }
+    };
+    ws.onerror=()=>{}; ws.onclose=()=>{};
+  });
+  setTimeout(finalize, FETCH_WINDOW_MS);  // hard stop regardless of EOSE
+}
+
+function ingest(ev){
+  if(!ev||ev.kind!==30023) return;
+  const d=tagVal(ev,"d")||"";
+  const key=ev.pubkey+":"+d;
+  const prev=rawArticles.get(key);
+  if(!prev||ev.created_at>prev.created_at) rawArticles.set(key,ev);
+}
+
+function finalize(){
+  if(finalized) return; finalized=true;
+  articles=[...rawArticles.values()]
+    .filter(ev=> (tagVal(ev,"title")||tagVal(ev,"d")))      // must have a usable title
+    .sort((a,b)=>articleTs(b)-articleTs(a))
+    .slice(0,TARGET);
+
+  // tag counts over the displayed 21
+  tagCounts=new Map();
+  for(const ev of articles) for(const t of tTags(ev)) tagCounts.set(t,(tagCounts.get(t)||0)+1);
+
+  document.getElementById("fetchStatus").innerHTML=
+    '<span class="dot ok"></span>'+articles.length+' articles · '+tagCounts.size+' hashtags';
+  renderFacets(); render();
+  fetchProfiles();
+}
+
+function fetchProfiles(){
+  const authors=[...new Set(articles.map(a=>a.pubkey))];
+  if(!authors.length) return;
+  PROFILE_RELAYS.forEach(url=>{
+    let ws; try{ ws=new WebSocket(url); }catch(e){ return; }
+    const sub="prof-"+Math.random().toString(36).slice(2,8);
+    ws.onopen=()=>ws.send(JSON.stringify(["REQ",sub,{kinds:[0],authors}]));
+    ws.onmessage=(m)=>{
+      let d; try{ d=JSON.parse(m.data); }catch(e){ return; }
+      if(d[0]==="EVENT"&&d[1]===sub){
+        const ev=d[2]; const cur=profiles.get(ev.pubkey);
+        if(!cur||ev.created_at>cur._ts){
+          try{ const c=JSON.parse(ev.content);
+            profiles.set(ev.pubkey,{name:c.display_name||c.name||"", picture:c.picture||"", _ts:ev.created_at});
+          }catch(e){}
+          render();
+        }
+      } else if(d[0]==="EOSE"&&d[1]===sub){ try{ws.send(JSON.stringify(["CLOSE",sub]));}catch(e){} }
+    };
+  });
+}
+
+/* ─── filter + render ────────────────────────────────────────────────── */
+function passes(ev){
+  if(selected.size===0) return true;
+  const tags=tTags(ev); const sel=[...selected];
+  return mode==="AND" ? sel.every(t=>tags.includes(t)) : sel.some(t=>tags.includes(t));
+}
+function relTime(sec){
+  const s=Math.floor(Date.now()/1000)-sec;
+  const u=[["year",31536000],["month",2592000],["week",604800],["day",86400],["hour",3600],["minute",60]];
+  for(const [n,sz] of u){ const v=Math.floor(s/sz); if(v>=1) return v+" "+n+(v>1?"s":"")+" ago"; }
+  return "just now";
+}
+function esc(s){ return (s||"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function renderFacets(){
+  const el=document.getElementById("facets");
+  const tags=[...tagCounts.entries()].sort((a,b)=> b[1]-a[1] || a[0].localeCompare(b[0]));
+  if(!tags.length){ el.innerHTML='<div class="loading">no hashtags found</div>'; return; }
+  el.innerHTML=tags.map(([tag,n])=>{
+    const on=selected.has(tag);
+    return `<label class="facet${on?" on":""}">
+      <input type="checkbox" data-tag="${esc(tag)}" ${on?"checked":""}>
+      <span class="name">#${esc(tag)}</span>
+      <span class="count">${n}</span>
+    </label>`;
+  }).join("");
+  el.querySelectorAll("input[data-tag]").forEach(cb=>{
+    cb.addEventListener("change",()=>{ toggleTag(cb.dataset.tag); });
+  });
+}
+
+function toggleTag(tag){
+  if(selected.has(tag)) selected.delete(tag); else selected.add(tag);
+  renderFacets(); render();
+}
+
+function render(){
+  const el=document.getElementById("results");
+  const shown=articles.filter(passes);
+  const total=articles.length;
+  document.getElementById("resultCount").innerHTML=
+    selected.size
+      ? `showing <b>${shown.length}</b> of ${total} · filter: ${mode} [${[...selected].map(t=>"#"+t).join(", ")}]`
+      : `showing <b>${total}</b> articles`;
+
+  if(!shown.length){ el.innerHTML='<div class="empty">No articles match this hashtag combination.<br>Try OR, or clear some tags.</div>'; return; }
+
+  el.innerHTML='<div class="grid">'+shown.map(ev=>{
+    const title=esc(tagVal(ev,"title")||tagVal(ev,"d"));
+    const summary=esc(tagVal(ev,"summary")||"");
+    const img=tagVal(ev,"image");
+    const tags=tTags(ev);
+    const prof=profiles.get(ev.pubkey)||{};
+    const npub=npubEncode(ev.pubkey);
+    const naddr=naddrEncode(tagVal(ev,"d")||"", ev.pubkey, 30023);
+    const authorName=esc(prof.name|| (npub? npub.slice(0,12)+"…"+npub.slice(-4) : ev.pubkey.slice(0,10)+"…"));
+    const ts=articleTs(ev);
+    const avatar=prof.picture
+      ? `<img src="${esc(prof.picture)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'avph',textContent:'⬡'}))">`
+      : `<div class="avph">⬡</div>`;
+    const cover=img?`<a href="${naddr?`https://njump.me/${naddr}`:'#'}" target="_blank" rel="noopener"><div class="cover" style="background-image:url('${esc(img)}')"></div></a>`:"";
+    const chips=tags.map(t=>`<span class="chip${selected.has(t)?" sel":""}" data-chip="${esc(t)}">#${esc(t)}</span>`).join("");
+    const articleLink=naddr?`https://njump.me/${naddr}`:"#";
+    const authorLink=npub?`https://njump.me/${npub}`:"#";
+    return `<article class="card">
+      ${cover}
+      <div class="body">
+        <h3><a href="${articleLink}" target="_blank" rel="noopener">${title}</a></h3>
+        ${summary?`<p class="summary">${summary}</p>`:'<p class="summary"></p>'}
+        ${chips?`<div class="chips">${chips}</div>`:""}
+        <div class="meta">
+          <a href="${authorLink}" target="_blank" rel="noopener">${avatar}</a>
+          <div class="who">
+            <div class="name"><a href="${authorLink}" target="_blank" rel="noopener">${authorName}</a></div>
+            <div class="time" title="${new Date(ts*1000).toLocaleString()}">${relTime(ts)}</div>
+          </div>
+        </div>
+      </div>
+    </article>`;
+  }).join("")+'</div>';
+
+  // clicking a chip toggles that tag in the filter
+  el.querySelectorAll("[data-chip]").forEach(c=>c.addEventListener("click",()=>toggleTag(c.dataset.chip)));
+}
+
+function updateRelayStatus(){
+  document.getElementById("relayStatus").innerHTML=
+    `<span class="dot ok"></span>${relaysConnected}/${RELAYS.length} relays connected`;
+}
+
+/* ─── controls ───────────────────────────────────────────────────────── */
+document.getElementById("modeToggle").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-mode]"); if(!b) return;
+  mode=b.dataset.mode;
+  document.querySelectorAll("#modeToggle button[data-mode]").forEach(x=>x.classList.toggle("active",x.dataset.mode===mode));
+  document.getElementById("modeHint").textContent = mode==="OR" ? "OR = match any selected tag" : "AND = match all selected tags";
+  render();
+});
+document.getElementById("clearBtn").addEventListener("click",()=>{ selected.clear(); renderFacets(); render(); });
+document.getElementById("refreshBtn").addEventListener("click",()=>{ selected.clear(); fetchArticles(); });
+
+/* go */
+fetchArticles();
+</script>
+</body>
+</html>
